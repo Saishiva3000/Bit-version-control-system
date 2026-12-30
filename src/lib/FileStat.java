@@ -5,8 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 public class FileStat {
@@ -47,10 +47,9 @@ public class FileStat {
 
         size = attr.size();
 
-        Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(path);
-        this.executable = permissions.contains(
-                PosixFilePermission.OWNER_EXECUTE
-        );
+        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+        this.executable = view != null
+                && view.readAttributes().permissions().contains(PosixFilePermission.OWNER_EXECUTE);
     }
 
     public long getCtime() {

@@ -11,14 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 public class Index {
-    // randomly did it , find a way to do it though
-    private final int VERSION_NUMBER = 1;
+    private final int VERSION_NUMBER = 2;
     private final int HEADER_SIZE = 12;
     private final int ENTRY_BLOCK = 8;
     private final int ENTRY_MIN_SIZE = 64;
@@ -65,13 +63,12 @@ public class Index {
 
         private String objectId;
         private Path  path;
-        private Set<PosixFilePermission> permissions;
 
-        private final int REGULAR_MODE = 0100644;
-        private final int EXECUTABLE_MODE = 0100755;
+        private static final int REGULAR_MODE = 0100644;
+        private static final int EXECUTABLE_MODE = 0100755;
         private final long MAX_PATH_SIZE = 0xFFF;
 
-        public Entry(String objectId, Path path, FileStat stat,Set<PosixFilePermission> permissions){
+        public Entry(String objectId, Path path, FileStat stat){
             this.ctime = stat.getCtime();
             this.ctimeNsec = stat.getCtimeNsec();
             this.mtime = stat.getMtime();
@@ -92,8 +89,7 @@ public class Index {
                     : REGULAR_MODE;
 
 //            u can remove this , as u use null terminator
-            this.flags = (short) Math.min(size,MAX_PATH_SIZE);
-            this.permissions = permissions;
+            this.flags = (short) Math.min(pathBytes().length,MAX_PATH_SIZE);
         }
 
         public Entry(long ctime, long ctimeNsec, long mtime, long mtimeNsec,
@@ -131,7 +127,7 @@ public class Index {
             stream.writeInt((int)size);
             stream.write(hexToBytes(objectId));
             stream.writeShort(flags);
-            stream.writeBytes(path.toString());
+            stream.write(pathBytes());
 
             stream.writeByte(0);
             while (outputStream.size() % 8 !=0 ){
@@ -139,6 +135,14 @@ public class Index {
             }
 
             return outputStream.toByteArray();
+        }
+
+        private String pathName(){
+            return path.toString().replace(File.separatorChar,'/');
+        }
+
+        private byte[] pathBytes(){
+            return pathName().getBytes(StandardCharsets.UTF_8);
         }
 
         private byte[] hexToBytes(String hex){
@@ -206,11 +210,17 @@ public class Index {
                     .order(ByteOrder.BIG_ENDIAN)
                     .getShort();
 
+            int pathEnd = 62;
+            while (entry[pathEnd] != 0){
+                pathEnd++;
+            }
+
             Path pathname = Path.of(
                     new String(
                             entry,
                             62,
-                            flags
+                            pathEnd - 62,
+                            StandardCharsets.UTF_8
                     )
             );
             return new Entry(
@@ -252,31 +262,23 @@ public class Index {
         }
 
         public byte[] read(int size) throws IOException {
-            ByteBuffer buffer = ByteBuffer.allocate(8);
-            ByteArrayOutputStream stream = new ByteArrayOutputStream();
-            while (channel.read(buffer) > 0){
-                stream.writeBytes(buffer.array());
-                buffer.clear();
-            }
-            byte[] data = stream.toByteArray();
-            if(data.length != size){
-                throw new EOFException("Unexpected end of file exception while reading index");
-            }
+            byte[] data = readFully(size);
             digest.update(data);
             return data;
         }
 
+        private byte[] readFully(int size) throws IOException {
+            ByteBuffer buffer = ByteBuffer.allocate(size);
+            while (buffer.hasRemaining()){
+                if(channel.read(buffer) == -1){
+                    throw new EOFException("Unexpected end of file exception while reading index");
+                }
+            }
+            return buffer.array();
+        }
+
         public void verifyCheckSum() throws IOException {
-            ByteBuffer buffer = ByteBuffer.allocate(8);
-            ByteArrayOutputStream stream = new ByteArrayOutputStream();
-            while (channel.read(buffer) > 0){
-                stream.writeBytes(buffer.array());
-                buffer.clear();
-            }
-            byte[] storedChecksum = stream.toByteArray();
-            if(storedChecksum.length != CHECK_SUM_SIZE){
-                throw new EOFException("Unexpected end of file exception while reading index");
-            }
+            byte[] storedChecksum = readFully(CHECK_SUM_SIZE);
 
             byte[] calculatedCheckSum = digest.digest();
             if(!Arrays.equals(storedChecksum,calculatedCheckSum)){
@@ -303,9 +305,10 @@ public class Index {
 
 
 
-    public void add(Path path, String objectId, Set<PosixFilePermission> permissions) throws IOException {
+    public void add(Path path, String objectId) throws IOException {
         FileStat stat = new FileStat(path);
-        Entry entry = new Entry(objectId,path,stat,permissions);
+        Entry entry = new Entry(objectId,path,stat);
+        discardConflicts(entry);
         store_entry(entry);
         changed = true;
     }
@@ -327,12 +330,13 @@ public class Index {
 
     public void load() throws NoSuchAlgorithmException, IOException {
         clear();
-        FileChannel channel = openIndexFile();
-        if(channel != null){
-            CheckSum reader = new CheckSum(channel);
-            int noOfEntries = readHeader(reader);
-            readEntries(reader,noOfEntries);
-            reader.verifyCheckSum();
+        try (FileChannel channel = openIndexFile()) {
+            if(channel != null){
+                CheckSum reader = new CheckSum(channel);
+                int noOfEntries = readHeader(reader);
+                readEntries(reader,noOfEntries);
+                reader.verifyCheckSum();
+            }
         }
     }
 
@@ -353,7 +357,7 @@ public class Index {
     public void writeUpdates() throws NoSuchAlgorithmException, IOException {
 
         if(!changed){
-            lockFile.raiseOnStaleLock();
+            lockFile.rollback();
             return ;
         }
         CheckSum writer = new CheckSum(lockFile.getLock());
@@ -369,11 +373,18 @@ public class Index {
         changed = false;
     }
 
+    public void rollback() throws IOException {
+        if(lockFile.getLock() != null){
+            lockFile.rollback();
+        }
+    }
+
     private ByteBuffer createHeader() {
         ByteBuffer buffer = ByteBuffer.allocate(12);
         buffer.put(SIGNATURE.getBytes(StandardCharsets.US_ASCII));
         buffer.putInt(VERSION_NUMBER);
         buffer.putInt(entries.size());
+        buffer.flip();
 
         return buffer;
     }
@@ -424,7 +435,14 @@ public class Index {
     }
 
     private void store_entry(Entry entryObject) {
-        entries.put(entryObject.path.toString(),entryObject);
+        entries.put(entryObject.pathName(),entryObject);
+    }
+
+    private void discardConflicts(Entry entry) {
+        String name = entry.pathName();
+        entries.keySet().removeIf(existing ->
+                existing.startsWith(name + "/") || name.startsWith(existing + "/")
+        );
     }
 
     private byte[] concatenate(byte[] entry, byte[] extra) {
@@ -468,7 +486,7 @@ public class Index {
                     return new lib.database.Entry(
                             entry.objectId,
                             entry.path,
-                            entry.permissions
+                            entry.mode == Entry.EXECUTABLE_MODE
                     );
                 }).toList();
     }

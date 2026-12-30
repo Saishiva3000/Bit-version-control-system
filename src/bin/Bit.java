@@ -10,12 +10,8 @@ import lib.database.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermission;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 
 public class Bit {
     public static void main(String[] args) throws IOException, NoSuchAlgorithmException {
@@ -57,19 +53,30 @@ public class Bit {
 
             case "add":
 
-                index.loadForUpdate();
-                for(int i=1;i<args.length;i++){
-                    Path path = Paths.get(args[i])
-                            .toAbsolutePath()
-                            .normalize();
-                    for(Path pathname : workSpace.listFiles(path)){
-                        byte[] data = workSpace.readFile(rootPath.resolve(pathname));
-                        Set<PosixFilePermission> permissions = workSpace.statFile(path);
-
-                        Blob blob = new Blob(data);
-                        dataSource.store(blob);
-                        index.add(pathname,blob.getObjectId(),permissions);
+                try {
+                    if(!index.loadForUpdate()){
+                        System.err.println("fatal: could not lock the index, another bit process may be running");
+                        System.exit(1);
                     }
+                    for(int i=1;i<args.length;i++){
+                        Path path = Paths.get(args[i])
+                                .toAbsolutePath()
+                                .normalize();
+                        for(Path pathname : workSpace.listFiles(path)){
+                            byte[] data = workSpace.readFile(rootPath.resolve(pathname));
+
+                            Blob blob = new Blob(data);
+                            dataSource.store(blob);
+                            index.add(pathname,blob.getObjectId());
+                        }
+                    }
+                    index.writeUpdates();
+                } catch (NoSuchFileException e) {
+                    index.rollback();
+                    System.err.println("fatal: no such file " + e.getMessage());
+                    System.exit(1);
+                } finally {
+                    index.rollback();
                 }
 
                 break;

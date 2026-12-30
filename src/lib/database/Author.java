@@ -24,11 +24,12 @@ public class Author {
                 .getOffset(time);
 
         int totalSeconds = offset.getTotalSeconds();
-        int hours = totalSeconds/3600;
+        int hours = Math.abs(totalSeconds)/3600;
         int min = Math.abs(totalSeconds % 3600)/60;
 
         String timezone = String.format(
-                "%03d%02d",
+                "%s%02d%02d",
+                totalSeconds < 0 ? "-" : "+",
                 hours,
                 min
         );

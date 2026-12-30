@@ -1,6 +1,7 @@
 package lib.database;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Consumer;
@@ -27,7 +28,7 @@ public non-sealed class Tree implements BitObject, TreeNode {
 
     @Override
     public void setObjectId(String id) {
-        this.objectId = objectId;
+        this.objectId = id;
     }
 
     public String getName() {
@@ -42,7 +43,11 @@ public non-sealed class Tree implements BitObject, TreeNode {
     public byte[] serialize() {
 
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
-        for (TreeNode node : entries.values()){
+        Map<String,TreeNode> sorted = new TreeMap<>();
+        entries.forEach((key,node) ->
+                sorted.put(node instanceof Tree ? key + "/" : key, node)
+        );
+        for (TreeNode node : sorted.values()){
             if(node instanceof Tree child){
                 stream.writeBytes(child.serializeTree());
             }
@@ -54,9 +59,9 @@ public non-sealed class Tree implements BitObject, TreeNode {
     }
 
     private byte[] serializeEntry(Entry entry){
-        String headerString = entry.getFileMode() + " " +"blob"+ " "+ entry.getName().getFileName().toString() + "\0";
-        byte[] headers = headerString.getBytes();
-        byte[] data = entry.getObjectId().getBytes();
+        String headerString = entry.getFileMode() + " " + entry.getName().getFileName().toString() + "\0";
+        byte[] headers = headerString.getBytes(StandardCharsets.UTF_8);
+        byte[] data = HexFormat.of().parseHex(entry.getObjectId());
 
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
 
@@ -67,9 +72,9 @@ public non-sealed class Tree implements BitObject, TreeNode {
     }
 
     private byte[] serializeTree(){
-        String headerString = "040000"+" "+"tree" + " " + this.getName() + "/0";
-        byte[] headers = headerString.getBytes();
-        byte[] data = this.getObjectId().getBytes();
+        String headerString = "40000" + " " + this.getName() + "\0";
+        byte[] headers = headerString.getBytes(StandardCharsets.UTF_8);
+        byte[] data = HexFormat.of().parseHex(this.getObjectId());
 
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
 

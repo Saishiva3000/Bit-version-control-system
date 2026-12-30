@@ -54,6 +54,7 @@ public class DataSource {
             Files.write(tempPath,compressedData);
             Files.move(tempPath,objectPathDir, StandardCopyOption.ATOMIC_MOVE);
             deflater.end();
+            object.setObjectId(objectId);
         }
     }
 }

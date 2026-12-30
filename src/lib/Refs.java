@@ -6,10 +6,10 @@ import java.nio.file.Path;
 
 public class Refs {
 
-    private Path gitPath;
+    private Path bitPath;
 
-    public Refs(Path gitPath) {
-        this.gitPath = gitPath;
+    public Refs(Path bitPath) {
+        this.bitPath = bitPath;
     }
 
     public static class LockDenied extends RuntimeException{
@@ -41,6 +41,6 @@ public class Refs {
     }
 
     private Path getHeadPath(){
-        return gitPath.resolve("HEAD");
+        return bitPath.resolve("HEAD");
     }
 }

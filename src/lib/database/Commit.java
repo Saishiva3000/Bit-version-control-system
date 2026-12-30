@@ -1,5 +1,6 @@
 package lib.database;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,7 +21,7 @@ public class Commit implements BitObject {
 
     @Override
     public String getType() {
-        return "Commit";
+        return "commit";
     }
 
     @Override
@@ -42,12 +43,12 @@ public class Commit implements BitObject {
             lines.add("parent "+parent);
         }
         lines.add("author " + author);
-        lines.add("commiter "+ author);
+        lines.add("committer "+ author);
         lines.add("");
         lines.add(message);
         return String.join(
-                "/n",
+                "\n",
                 lines
-        ).getBytes();
+        ).getBytes(StandardCharsets.UTF_8);
     }
 }

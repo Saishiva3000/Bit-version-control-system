@@ -3,9 +3,9 @@ package lib;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 public class WorkSpace {
 
@@ -21,18 +21,16 @@ public class WorkSpace {
 
     public List<Path> listFiles(Path... paths ) throws IOException {
         Path targetedPath = paths.length>0 ? paths[0] : root;
-        return Files.walk(targetedPath)
-                .filter(Files::isRegularFile)
-                .filter(path -> path.startsWith(root.resolve(".bit")))
-                .map(path -> root.relativize(path))
-                .toList();
+        try (Stream<Path> files = Files.walk(targetedPath)) {
+            return files
+                    .filter(Files::isRegularFile)
+                    .filter(path -> !path.startsWith(root.resolve(".bit")))
+                    .map(path -> root.relativize(path))
+                    .toList();
+        }
    }
 
    public byte[] readFile(Path path) throws IOException {
         return Files.readAllBytes(path);
-   }
-
-   public Set<PosixFilePermission> statFile(Path path) throws IOException {
-        return Files.getPosixFilePermissions(path);
    }
 }

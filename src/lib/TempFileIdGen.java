@@ -15,7 +15,7 @@ public class TempFileIdGen {
         for(int i=0;i<6;i++){
             builder.append(
                     randomAlpha.charAt(
-                            random.nextInt()
+                            random.nextInt(randomAlpha.length())
                     )
             );
         }
